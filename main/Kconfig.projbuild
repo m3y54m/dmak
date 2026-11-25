@@ -1,0 +1,80 @@
+menu "DMAK (Dummy Mouse And Keyboard)"
+
+    choice DMAK_ROLE
+        prompt "Simulated device"
+        default DMAK_ROLE_MOUSE
+        help
+            Which kind of BLE HID device this firmware pretends to be.
+            Only the selected role is compiled in.
+
+        config DMAK_ROLE_MOUSE
+            bool "Mouse (moves the pointer 1 px and back)"
+
+        config DMAK_ROLE_KEYBOARD
+            bool "Keyboard (taps a harmless key)"
+    endchoice
+
+    config DMAK_INTERVAL_SEC
+        int "Seconds between simulated activity"
+        range 5 3600
+        default 30
+
+    config DMAK_JITTER_PCT
+        int "Random variation of the interval (+/- percent)"
+        range 0 50
+        default 10
+        help
+            Spreads the activity around the nominal interval so it is not
+            perfectly periodic. Keep the worst case below the idle timeout
+            of the host.
+
+    config DMAK_KEY_USAGE
+        hex "HID keyboard usage ID to tap"
+        depends on DMAK_ROLE_KEYBOARD
+        range 0x04 0x73
+        default 0x6A
+        help
+            Usage ID from the HID Usage Tables, Keyboard/Keypad page.
+            0x6A is F15, which has no default action on Windows and most
+            Linux desktops. Note that macOS may map F14/F15 to display
+            brightness. Other harmless choices: 0x68 (F13), 0x69 (F14),
+            0x47 (Scroll Lock).
+
+    config DMAK_DEVICE_NAME
+        string "Advertised device name"
+        default "Bluetooth Mouse" if DMAK_ROLE_MOUSE
+        default "Bluetooth Keyboard"
+        help
+            Name shown by the host during scanning and pairing.
+
+    config DMAK_MANUFACTURER
+        string "Manufacturer name (Device Information Service)"
+        default "Generic"
+
+    config DMAK_HW_REVISION
+        string "Hardware revision (Device Information Service)"
+        default "1.0"
+
+    config DMAK_FW_REVISION
+        string "Firmware revision (Device Information Service)"
+        default "1.0.0"
+
+    config DMAK_PNP_VENDOR_ID
+        hex "PnP vendor ID (USB-IF)"
+        range 0x0000 0xFFFF
+        default 0x16C0
+        help
+            0x16C0 is the shared vendor ID used by hobby/generic HID devices.
+            Do not use a real manufacturer's ID.
+
+    config DMAK_PNP_PRODUCT_ID
+        hex "PnP product ID"
+        range 0x0000 0xFFFF
+        default 0x27DB
+
+    config DMAK_PNP_VERSION
+        hex "PnP product version"
+        range 0x0000 0xFFFF
+        default 0x0100
+
+endmenu
