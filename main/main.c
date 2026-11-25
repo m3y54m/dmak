@@ -103,6 +103,9 @@ void app_main(void)
 
     dmak_gap_init(link_changed);
     ESP_ERROR_CHECK(esp_hidd_dev_init(&hid_config, ESP_HID_TRANSPORT_BLE, hidd_event_cb, &s_hid_dev));
+    /* The HID component always exposes a Battery Service; it reads 0% (and makes
+     * hosts warn about a low battery) unless set. The board is USB powered. */
+    ESP_ERROR_CHECK(esp_hidd_dev_battery_set(s_hid_dev, 100));
 
     ble_store_config_init();
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
