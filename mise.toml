@@ -1,0 +1,72 @@
+min_version = "2026.10.0"
+
+[env]
+IDF_PATH = "{{ env.HOME }}/esp/esp-idf"
+# Serial port of the board (override with `ESPPORT=/dev/ttyACM1 mise run flash:mouse`)
+ESPPORT = "{{ get_env(name='ESPPORT', default='/dev/ttyACM0') }}"
+
+# Host packages ESP-IDF needs (Debian/Ubuntu)
+[bootstrap.packages]
+"apt:git" = "latest"
+"apt:wget" = "latest"
+"apt:flex" = "latest"
+"apt:bison" = "latest"
+"apt:gperf" = "latest"
+"apt:python3" = "latest"
+"apt:python3-pip" = "latest"
+"apt:python3-venv" = "latest"
+"apt:cmake" = "latest"
+"apt:ninja-build" = "latest"
+"apt:ccache" = "latest"
+"apt:libffi-dev" = "latest"
+"apt:libssl-dev" = "latest"
+"apt:dfu-util" = "latest"
+"apt:libusb-1.0-0" = "latest"
+
+[bootstrap.repos]
+"~/esp/esp-idf" = { url = "https://github.com/espressif/esp-idf.git", ref = "v6.1.1", depth = 1, submodules = true }
+
+# Last bootstrap step: install the ESP32-C3 toolchain and Python env (safe to repeat)
+[tasks.bootstrap]
+description = "Install the ESP-IDF toolchain for the ESP32-C3"
+run = '"$IDF_PATH/install.sh" esp32c3'
+
+[tasks."build:mouse"]
+description = "Build the mouse simulator firmware"
+run = "scripts/idf.sh mouse build"
+
+[tasks."build:keyboard"]
+description = "Build the keyboard simulator firmware"
+run = "scripts/idf.sh keyboard build"
+
+[tasks.build]
+description = "Build both firmware variants"
+depends = ["build:mouse", "build:keyboard"]
+
+[tasks."flash:mouse"]
+description = "Build and flash the mouse simulator"
+run = "scripts/idf.sh mouse flash"
+
+[tasks."flash:keyboard"]
+description = "Build and flash the keyboard simulator"
+run = "scripts/idf.sh keyboard flash"
+
+[tasks."monitor:mouse"]
+description = "Serial monitor for the mouse build (needs a terminal, Ctrl+] to exit)"
+run = "scripts/idf.sh mouse monitor"
+
+[tasks."monitor:keyboard"]
+description = "Serial monitor for the keyboard build (needs a terminal, Ctrl+] to exit)"
+run = "scripts/idf.sh keyboard monitor"
+
+[tasks."menuconfig:mouse"]
+description = "Open menuconfig for the mouse build"
+run = "scripts/idf.sh mouse menuconfig"
+
+[tasks."menuconfig:keyboard"]
+description = "Open menuconfig for the keyboard build"
+run = "scripts/idf.sh keyboard menuconfig"
+
+[tasks.clean]
+description = "Remove build directories and generated sdkconfig files"
+run = "rm -rf build_mouse build_keyboard sdkconfig.mouse sdkconfig.keyboard sdkconfig.*.old"

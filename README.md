@@ -13,25 +13,32 @@ Which device it simulates is a **build-time choice**; only the selected role is 
 
 Only use this on machines where you are allowed to keep the session unlocked.
 
-## Build and flash
+## Setup, build and flash (mise)
 
-Needs ESP-IDF v6.1.1 (`. ~/esp/esp-idf/export.sh`). Each role uses its own build directory
-and sdkconfig so both can coexist:
+The project is driven by [mise](https://mise.jdx.dev) ([mise.toml](mise.toml)). On
+Debian/Ubuntu, `./bin/mise` downloads a pinned mise by itself, so nothing else is needed first:
 
 ```sh
-# Mouse
-idf.py -B build_mouse -D SDKCONFIG=sdkconfig.mouse \
-  -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.mouse" set-target esp32c3
-idf.py -B build_mouse -D SDKCONFIG=sdkconfig.mouse -p /dev/ttyACM0 flash monitor
-
-# Keyboard
-idf.py -B build_keyboard -D SDKCONFIG=sdkconfig.keyboard \
-  -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.keyboard" set-target esp32c3
-idf.py -B build_keyboard -D SDKCONFIG=sdkconfig.keyboard -p /dev/ttyACM0 flash monitor
+./bin/mise trust
+./bin/mise bootstrap          # apt packages, ESP-IDF v6.1.1 in ~/esp/esp-idf, ESP32-C3 toolchain
 ```
 
-`set-target` is only needed the first time for each build directory. Alternatively, run
-`idf.py menuconfig` and pick the role under **DMAK (Dummy Mouse And Keyboard)**.
+(`mise bootstrap --dry-run` previews it. With mise already installed, plain `mise` works too.)
+
+| Task | What it does |
+|------|--------------|
+| `mise run build` | build both variants |
+| `mise run build:mouse` / `build:keyboard` | build one variant |
+| `mise run flash:mouse` / `flash:keyboard` | build and flash one variant |
+| `mise run monitor:mouse` / `monitor:keyboard` | serial monitor (needs a terminal, `Ctrl+]` exits) |
+| `mise run menuconfig:mouse` / `menuconfig:keyboard` | open menuconfig |
+| `mise run clean` | remove build dirs and generated sdkconfig files |
+
+The board port defaults to `/dev/ttyACM0`; override it with `ESPPORT=/dev/ttyACM1 mise run flash:mouse`.
+
+Each role has its own build directory and sdkconfig (`build_<role>`, `sdkconfig.<role>`), created
+by [scripts/idf.sh](scripts/idf.sh) from `sdkconfig.defaults` + `sdkconfig.defaults.<role>`.
+Without mise, source ESP-IDF's `export.sh` and run `scripts/idf.sh mouse flash monitor`.
 
 ## Options (menuconfig → DMAK)
 
@@ -64,3 +71,4 @@ from the host's Bluetooth list when switching roles.
 - [main/dmak_gap.c](main/dmak_gap.c) – address, advertising, pairing/bonding, connection handling
 - [main/role_mouse.c](main/role_mouse.c), [main/role_keyboard.c](main/role_keyboard.c) – report map and one burst of input
 - [main/Kconfig.projbuild](main/Kconfig.projbuild) – build options
+- [mise.toml](mise.toml), [scripts/idf.sh](scripts/idf.sh), [bin/mise](bin/mise) – setup and tasks
