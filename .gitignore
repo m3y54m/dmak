@@ -1,5 +1,4 @@
 build/
-build_*/
 sdkconfig
 sdkconfig.old
 sdkconfig.mouse

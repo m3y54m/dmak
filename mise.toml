@@ -69,4 +69,4 @@ run = "scripts/idf.sh keyboard menuconfig"
 
 [tasks.clean]
 description = "Remove build directories and generated sdkconfig files"
-run = "rm -rf build_mouse build_keyboard sdkconfig.mouse sdkconfig.keyboard sdkconfig.*.old"
+run = "rm -rf build sdkconfig.mouse sdkconfig.keyboard sdkconfig.*.old"

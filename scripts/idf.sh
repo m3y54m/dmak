@@ -23,7 +23,7 @@ fi
 . "$IDF_PATH/export.sh" > /dev/null
 
 args=(
-    -B "build_$role"
+    -B "build/$role"
     -D "SDKCONFIG=sdkconfig.$role"
     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.$role"
 )

@@ -36,7 +36,7 @@ Debian/Ubuntu, `./bin/mise` downloads a pinned mise by itself, so nothing else i
 
 The board port defaults to `/dev/ttyACM0`; override it with `ESPPORT=/dev/ttyACM1 mise run flash:mouse`.
 
-Each role has its own build directory and sdkconfig (`build_<role>`, `sdkconfig.<role>`), created
+Each role has its own build directory and sdkconfig (`build/<role>`, `sdkconfig.<role>`), created
 by [scripts/idf.sh](scripts/idf.sh) from `sdkconfig.defaults` + `sdkconfig.defaults.<role>`.
 Without mise, source ESP-IDF's `export.sh` and run `scripts/idf.sh mouse flash monitor`.
 
