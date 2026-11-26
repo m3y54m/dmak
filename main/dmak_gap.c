@@ -3,17 +3,21 @@
 #include <string.h>
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
 #include "nvs.h"
 #include "host/ble_hs.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/dis/ble_svc_dis.h"
 #include "dmak_role.h"
+#include "dmak_pairing_policy.h"
 
 #define NVS_NAMESPACE   "dmak"
 #define NVS_KEY_ADDR    "addr"
 #define NVS_KEY_ROLE    "role"
 #define HID_SERVICE_UUID 0x1812
 #define ADV_NAME_MAX_LEN 29 /* scan response payload (31) minus the 2-byte AD header */
+#define PAIRING_WINDOW_US (60LL * 1000000)
 
 #if CONFIG_DMAK_ROLE_MOUSE
 #define ROLE_ID 1
@@ -23,8 +27,96 @@
 
 static const char *TAG = "dmak_gap";
 static dmak_link_cb_t s_link_cb;
+static portMUX_TYPE s_pairing_lock = portMUX_INITIALIZER_UNLOCKED;
+static int64_t s_pairing_until;
+static uint16_t s_pending_conn = BLE_HS_CONN_HANDLE_NONE;
 
 static int gap_event(struct ble_gap_event *event, void *arg);
+
+static bool pairing_open(void)
+{
+    int64_t until;
+    portENTER_CRITICAL(&s_pairing_lock);
+    until = s_pairing_until;
+    portEXIT_CRITICAL(&s_pairing_lock);
+    return dmak_pairing_window_active(until, esp_timer_get_time());
+}
+
+void dmak_gap_open_pairing(void)
+{
+    int64_t until = esp_timer_get_time() + PAIRING_WINDOW_US;
+    portENTER_CRITICAL(&s_pairing_lock);
+    s_pairing_until = until;
+    portEXIT_CRITICAL(&s_pairing_lock);
+    ESP_LOGI(TAG, "pairing enabled for 60 seconds");
+}
+
+void dmak_gap_check_pairing_timeout(void)
+{
+    uint16_t pending = BLE_HS_CONN_HANDLE_NONE;
+    bool expired = false;
+    int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&s_pairing_lock);
+    if (s_pairing_until != 0 && now >= s_pairing_until) {
+        s_pairing_until = 0;
+        pending = s_pending_conn;
+        expired = true;
+    }
+    portEXIT_CRITICAL(&s_pairing_lock);
+    if (expired) {
+        ESP_LOGI(TAG, "pairing window closed");
+        if (pending != BLE_HS_CONN_HANDLE_NONE) {
+            int rc = ble_gap_terminate(pending, BLE_ERR_REM_USER_CONN_TERM);
+            if (rc != 0 && rc != BLE_HS_ENOTCONN) {
+                ESP_LOGW(TAG, "terminate expired pairing failed: %d", rc);
+            }
+        }
+    }
+}
+
+static void set_pending_conn(uint16_t conn_handle)
+{
+    portENTER_CRITICAL(&s_pairing_lock);
+    s_pending_conn = conn_handle;
+    portEXIT_CRITICAL(&s_pairing_lock);
+}
+
+static bool admit_new_peer(uint16_t conn_handle)
+{
+    int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&s_pairing_lock);
+    bool allowed = dmak_pairing_window_active(s_pairing_until, now);
+    if (allowed) {
+        s_pending_conn = conn_handle;
+    }
+    portEXIT_CRITICAL(&s_pairing_lock);
+    return allowed;
+}
+
+static int is_bonded(const ble_addr_t *addr)
+{
+    ble_addr_t peers[CONFIG_BT_NIMBLE_MAX_BONDS];
+    int count = 0;
+    int rc = ble_store_util_bonded_peers(peers, &count, CONFIG_BT_NIMBLE_MAX_BONDS);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "cannot read bonded peers: %d", rc);
+        return -1;
+    }
+    for (int i = 0; i < count; i++) {
+        if (ble_addr_cmp(addr, &peers[i]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void disconnect_peer(uint16_t conn_handle)
+{
+    int rc = ble_gap_terminate(conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+    if (rc != 0 && rc != BLE_HS_ENOTCONN) {
+        ESP_LOGE(TAG, "disconnect failed: %d", rc);
+    }
+}
 
 void dmak_gap_init(dmak_link_cb_t link_cb)
 {
@@ -136,7 +228,29 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_CONNECT:
         ESP_LOGI(TAG, "connect status=%d", event->connect.status);
         if (event->connect.status == 0) {
-            ble_gap_security_initiate(event->connect.conn_handle);
+            int rc = ble_gap_conn_find(event->connect.conn_handle, &desc);
+            if (rc != 0) {
+                ESP_LOGE(TAG, "connection lookup failed: %d", rc);
+                disconnect_peer(event->connect.conn_handle);
+                break;
+            }
+            int bonded = is_bonded(&desc.peer_id_addr);
+            if (bonded < 0) {
+                disconnect_peer(event->connect.conn_handle);
+                break;
+            }
+            if (!bonded) {
+                if (!admit_new_peer(event->connect.conn_handle)) {
+                    ESP_LOGW(TAG, "rejecting unapproved peer");
+                    disconnect_peer(event->connect.conn_handle);
+                    break;
+                }
+            }
+            rc = ble_gap_security_initiate(event->connect.conn_handle);
+            if (rc != 0 && rc != BLE_HS_EALREADY) {
+                ESP_LOGE(TAG, "security initiation failed: %d", rc);
+                disconnect_peer(event->connect.conn_handle);
+            }
         } else {
             start_advertising();
         }
@@ -144,24 +258,56 @@ static int gap_event(struct ble_gap_event *event, void *arg)
 
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "disconnect reason=%d", event->disconnect.reason);
+        set_pending_conn(BLE_HS_CONN_HANDLE_NONE);
         s_link_cb(false);
         start_advertising();
         break;
 
     case BLE_GAP_EVENT_ENC_CHANGE:
         ESP_LOGI(TAG, "encryption status=%d", event->enc_change.status);
-        if (event->enc_change.status == 0) {
-            request_relaxed_connection(event->enc_change.conn_handle);
-            s_link_cb(true);
-        } else {
-            s_link_cb(false);
+        if (event->enc_change.status == 0 &&
+            ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0) {
+            uint16_t pending;
+            portENTER_CRITICAL(&s_pairing_lock);
+            pending = s_pending_conn;
+            portEXIT_CRITICAL(&s_pairing_lock);
+            bool new_peer = pending == event->enc_change.conn_handle;
+            bool open = pairing_open();
+            int stored_bond = is_bonded(&desc.peer_id_addr);
+            if (new_peer && !open && stored_bond == 1) {
+                int rc = ble_store_util_delete_peer(&desc.peer_id_addr);
+                if (rc != 0) {
+                    ESP_LOGE(TAG, "removing expired bond failed: %d", rc);
+                }
+            }
+            if (dmak_encrypted_peer_allowed(desc.sec_state.encrypted, desc.sec_state.bonded,
+                                            stored_bond, new_peer, open)) {
+                set_pending_conn(BLE_HS_CONN_HANDLE_NONE);
+                request_relaxed_connection(event->enc_change.conn_handle);
+                s_link_cb(true);
+                break;
+            }
         }
+        s_link_cb(false);
+        ESP_LOGW(TAG, "connection is not authorized, encrypted and bonded");
+        disconnect_peer(event->enc_change.conn_handle);
         break;
 
     case BLE_GAP_EVENT_REPEAT_PAIRING:
-        /* The host lost its bond; drop ours and pair again. */
-        if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) == 0) {
-            ble_store_util_delete_peer(&desc.peer_id_addr);
+        if (!admit_new_peer(event->repeat_pairing.conn_handle)) {
+            ESP_LOGW(TAG, "rejecting re-pairing outside pairing window");
+            return BLE_GAP_REPEAT_PAIRING_IGNORE;
+        }
+        if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) != 0) {
+            ESP_LOGE(TAG, "cannot find peer for re-pairing");
+            set_pending_conn(BLE_HS_CONN_HANDLE_NONE);
+            return BLE_GAP_REPEAT_PAIRING_IGNORE;
+        }
+        int rc = ble_store_util_delete_peer(&desc.peer_id_addr);
+        if (rc != 0) {
+            ESP_LOGE(TAG, "cannot remove old bond: %d", rc);
+            set_pending_conn(BLE_HS_CONN_HANDLE_NONE);
+            return BLE_GAP_REPEAT_PAIRING_IGNORE;
         }
         return BLE_GAP_REPEAT_PAIRING_RETRY;
 

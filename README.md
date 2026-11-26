@@ -54,11 +54,22 @@ Without mise, source ESP-IDF's `export.sh` and run `scripts/idf.sh mouse flash m
 
 ## Pairing
 
-1. Flash the firmware; it starts advertising immediately.
-2. On the host add a Bluetooth device and choose "Bluetooth Mouse" / "Bluetooth Keyboard"
-   ("Just Works", no PIN). Bonds are stored in NVS, so it reconnects by itself after a
-   reboot or sleep.
-3. Activity starts once the link is encrypted, about one interval later.
+1. Flash the firmware and let it boot normally. Hold the SuperMini's **BOOT** button
+   (GPIO9) for at least one second, then release it. Do not hold BOOT while resetting
+   or powering on: that can enter the download bootloader instead.
+2. Within 60 seconds, add a Bluetooth device on the host and choose "Bluetooth Mouse"
+   / "Bluetooth Keyboard". Only one device can be connected at a time; disconnect an
+   existing host before pairing another. The serial monitor reports when the pairing
+   window opens and closes.
+3. Bonds are stored in NVS. Bonded hosts can reconnect without pressing the button;
+   new hosts are rejected outside the pairing window. If a host has forgotten its bond,
+   open the pairing window before trying again.
+4. Activity starts once the link is encrypted and bonded, about one interval later.
+
+Pairing still uses BLE "Just Works" without a PIN or identity verification. The button
+limits when new devices can pair; it does not prevent an attacker nearby from pairing
+during that window or protect the initial pairing against a man-in-the-middle. Open it
+only in a trusted environment. Existing bonds made before this feature remain trusted.
 
 Public identity: no Espressif/ESP/dmak strings are advertised. The factory MAC (Espressif
 OUI) is not used; a random static address is generated on first boot and kept in NVS.

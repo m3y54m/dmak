@@ -2,6 +2,7 @@
 #include "esp_bt.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "host/ble_hs.h"
@@ -21,6 +22,23 @@ void ble_store_config_init(void);
 static esp_hidd_dev_t *s_hid_dev;
 static TaskHandle_t s_activity_task;
 static volatile bool s_link_ready;
+
+static void pairing_button_task(void *arg)
+{
+    bool armed = false;
+    unsigned pressed_ticks = 0;
+    for (;;) {
+        dmak_gap_check_pairing_timeout();
+        if (gpio_get_level(GPIO_NUM_9) != 0) {
+            armed = true;
+            pressed_ticks = 0;
+        } else if (armed && ++pressed_ticks >= 10) {
+            dmak_gap_open_pairing();
+            armed = false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
 
 static uint32_t next_delay_ms(void)
 {
@@ -102,6 +120,18 @@ void app_main(void)
     };
 
     dmak_gap_init(link_changed);
+    const gpio_config_t button_config = {
+        .pin_bit_mask = 1ULL << GPIO_NUM_9,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    ESP_ERROR_CHECK(gpio_config(&button_config));
+    if (xTaskCreate(pairing_button_task, "pairing_button", 3072, NULL, 5, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "failed to create pairing button task");
+        abort();
+    }
     ESP_ERROR_CHECK(esp_hidd_dev_init(&hid_config, ESP_HID_TRANSPORT_BLE, hidd_event_cb, &s_hid_dev));
     /* The HID component always exposes a Battery Service; it reads 0% (and makes
      * hosts warn about a low battery) unless set. The board is USB powered. */

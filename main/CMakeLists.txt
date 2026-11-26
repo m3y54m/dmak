@@ -9,4 +9,4 @@ endif()
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS "."
                        REQUIRES esp_hid bt
-                       PRIV_REQUIRES nvs_flash)
+                       PRIV_REQUIRES nvs_flash esp_driver_gpio esp_timer)
