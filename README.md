@@ -93,8 +93,33 @@ from the host's Bluetooth list when switching roles.
 
 ## Layout
 
-- [main/main.c](main/main.c) – init, HID device, activity task (interval + jitter)
-- [main/dmak_gap.c](main/dmak_gap.c) – address, advertising, pairing/bonding, connection handling
-- [main/role_mouse.c](main/role_mouse.c), [main/role_keyboard.c](main/role_keyboard.c) – report map and one burst of input
-- [main/Kconfig.projbuild](main/Kconfig.projbuild) – build options
-- [mise.toml](mise.toml), [scripts/idf.sh](scripts/idf.sh), [bin/mise](bin/mise) – setup and tasks
+```text
+.
+├── bin/
+│   └── mise                         # pinned mise launcher
+├── main/
+│   ├── CMakeLists.txt               # includes sources for the selected role
+│   ├── Kconfig.projbuild            # DMAK build options
+│   ├── dmak_gap.c                   # BLE address, advertising, pairing and connections
+│   ├── dmak_gap.h
+│   ├── dmak_pairing_policy.h        # pairing and bond policy
+│   ├── dmak_role.h                  # shared role interface
+│   ├── main.c                       # initialization, HID device and activity task
+│   ├── role_keyboard.c              # keyboard report map and activity
+│   └── role_mouse.c                 # mouse report map and activity
+├── scripts/
+│   └── idf.sh                       # runs idf.py with role-specific settings
+├── tests/
+│   └── pairing_policy.c             # pairing policy tests
+├── CMakeLists.txt                   # ESP-IDF project entry point
+├── .gitignore
+├── LICENSE
+├── mise.toml                        # tool bootstrap and project tasks
+├── README.md
+├── sdkconfig.defaults               # shared ESP-IDF defaults
+├── sdkconfig.defaults.keyboard      # keyboard-specific defaults
+└── sdkconfig.defaults.mouse         # mouse-specific defaults
+```
+
+`build/<role>/` and `sdkconfig.<role>` are generated locally for each role and are
+ignored by git.
