@@ -12,6 +12,11 @@ case "$role" in
         ;;
 esac
 
+if [[ ${DMAK_PAIRING_PIN+x} && ! "${DMAK_PAIRING_PIN}" =~ ^[0-9]{6}$ ]]; then
+    echo "DMAK_PAIRING_PIN must contain exactly six decimal digits" >&2
+    exit 64
+fi
+
 cd "$(dirname "$0")/.."
 
 export IDF_PATH="${IDF_PATH:-$HOME/esp/esp-idf}"
@@ -30,6 +35,14 @@ args=(
 
 if [[ ! -f "sdkconfig.$role" ]]; then
     idf.py "${args[@]}" set-target esp32c3
+fi
+
+if [[ ${DMAK_PAIRING_PIN+x} ]]; then
+    if grep -q '^CONFIG_DMAK_PAIRING_PIN=' "sdkconfig.$role"; then
+        sed -i "s/^CONFIG_DMAK_PAIRING_PIN=.*/CONFIG_DMAK_PAIRING_PIN=\"$DMAK_PAIRING_PIN\"/" "sdkconfig.$role"
+    else
+        printf 'CONFIG_DMAK_PAIRING_PIN="%s"\n' "$DMAK_PAIRING_PIN" >> "sdkconfig.$role"
+    fi
 fi
 
 exec idf.py "${args[@]}" "$@"

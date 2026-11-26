@@ -28,6 +28,14 @@ menu "DMAK (Dummy Mouse And Keyboard)"
             perfectly periodic. Keep the worst case below the idle timeout
             of the host.
 
+    config DMAK_PAIRING_PIN
+        string "Six-digit BLE pairing passkey"
+        default "123456"
+        help
+            Enter exactly six decimal digits. The passkey is compiled into
+            the firmware and must be entered on the host during pairing.
+            Change the publicly known default before using the device.
+
     config DMAK_KEY_USAGE
         hex "HID keyboard usage ID to tap"
         depends on DMAK_ROLE_KEYBOARD

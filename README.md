@@ -47,6 +47,7 @@ Without mise, source ESP-IDF's `export.sh` and run `scripts/idf.sh mouse flash m
 | Simulated device                | Mouse                                    | Mouse or Keyboard |
 | Seconds between activity        | 30                                       | 5–3600 |
 | Random variation                | ±10 %                                    | keep the worst case below the host idle timeout |
+| Pairing passkey                 | `123456`                                 | six digits; change this publicly known default |
 | Keyboard usage ID               | `0x6A` (F15)                             | macOS may map F14/F15 to display brightness; use `0x68` (F13) or `0x47` (Scroll Lock) if needed |
 | Device name                     | "Bluetooth Mouse" / "Bluetooth Keyboard" | shown when scanning/pairing |
 | Manufacturer / HW / FW revision | "Generic" / 1.0 / 1.0.0                  | Device Information Service |
@@ -58,18 +59,32 @@ Without mise, source ESP-IDF's `export.sh` and run `scripts/idf.sh mouse flash m
    (GPIO9) for at least one second, then release it. Do not hold BOOT while resetting
    or powering on: that can enter the download bootloader instead.
 2. Within 60 seconds, add a Bluetooth device on the host and choose "Bluetooth Mouse"
-   / "Bluetooth Keyboard". Only one device can be connected at a time; disconnect an
-   existing host before pairing another. The serial monitor reports when the pairing
-   window opens and closes.
+   / "Bluetooth Keyboard". Enter the six-digit passkey on the host when prompted. The
+   default is `123456`; **change it before use**. Only one device can be connected at
+   a time; disconnect an existing host before pairing another. The serial monitor
+   reports when the pairing window opens and closes.
 3. Bonds are stored in NVS. Bonded hosts can reconnect without pressing the button;
    new hosts are rejected outside the pairing window. If a host has forgotten its bond,
    open the pairing window before trying again.
-4. Activity starts once the link is encrypted and bonded, about one interval later.
+4. Activity starts once the link is encrypted, authenticated and bonded, about one
+   interval later. The pairing window closes after a successful pairing or a failed
+   attempt; press BOOT again to retry.
 
-Pairing still uses BLE "Just Works" without a PIN or identity verification. The button
-limits when new devices can pair; it does not prevent an attacker nearby from pairing
-during that window or protect the initial pairing against a man-in-the-middle. Open it
-only in a trusted environment. Existing bonds made before this feature remain trusted.
+Set a custom PIN via menuconfig or as a build parameter, for example:
+
+```sh
+DMAK_PAIRING_PIN=004271 ./bin/mise run flash:keyboard
+```
+
+The value must contain exactly six decimal digits. The parameter updates the selected
+role's `sdkconfig` and persists for subsequent builds; omit it to keep that value.
+The PIN is compiled into the firmware and saved in the local `sdkconfig`, so it is not
+protected from someone with access to those files or the device's flash. A fixed PIN
+is weaker than a fresh randomly generated passkey. Pair in a trusted environment.
+
+Existing unauthenticated bonds from older firmware cannot reconnect: remove the device
+from the host and pair again. Changing the PIN affects new pairings; existing
+authenticated bonds can still reconnect without entering the new PIN.
 
 Public identity: no Espressif/ESP/dmak strings are advertised. The factory MAC (Espressif
 OUI) is not used; a random static address is generated on first boot and kept in NVS.

@@ -1,12 +1,14 @@
 #include "dmak_gap.h"
 
 #include <string.h>
+#include <stdlib.h>
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "nvs.h"
 #include "host/ble_hs.h"
+#include "host/ble_sm.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/dis/ble_svc_dis.h"
 #include "dmak_role.h"
@@ -81,6 +83,21 @@ static void set_pending_conn(uint16_t conn_handle)
     portEXIT_CRITICAL(&s_pairing_lock);
 }
 
+static void finish_pending_pairing(void)
+{
+    bool pending;
+    portENTER_CRITICAL(&s_pairing_lock);
+    pending = s_pending_conn != BLE_HS_CONN_HANDLE_NONE;
+    s_pending_conn = BLE_HS_CONN_HANDLE_NONE;
+    if (pending) {
+        s_pairing_until = 0;
+    }
+    portEXIT_CRITICAL(&s_pairing_lock);
+    if (pending) {
+        ESP_LOGI(TAG, "pairing window closed; press BOOT for another attempt");
+    }
+}
+
 static bool admit_new_peer(uint16_t conn_handle)
 {
     int64_t now = esp_timer_get_time();
@@ -122,9 +139,9 @@ void dmak_gap_init(dmak_link_cb_t link_cb)
 {
     s_link_cb = link_cb;
 
-    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_NO_IO; /* "Just Works" pairing */
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_ONLY;
     ble_hs_cfg.sm_bonding = 1;
-    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_mitm = 1;
     ble_hs_cfg.sm_sc = 1;
     ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
@@ -258,7 +275,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
 
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "disconnect reason=%d", event->disconnect.reason);
-        set_pending_conn(BLE_HS_CONN_HANDLE_NONE);
+        finish_pending_pairing();
         s_link_cb(false);
         start_advertising();
         break;
@@ -274,15 +291,17 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             bool new_peer = pending == event->enc_change.conn_handle;
             bool open = pairing_open();
             int stored_bond = is_bonded(&desc.peer_id_addr);
-            if (new_peer && !open && stored_bond == 1) {
+            if (new_peer && stored_bond == 1 &&
+                (!open || !desc.sec_state.encrypted || !desc.sec_state.authenticated ||
+                 !desc.sec_state.bonded)) {
                 int rc = ble_store_util_delete_peer(&desc.peer_id_addr);
                 if (rc != 0) {
-                    ESP_LOGE(TAG, "removing expired bond failed: %d", rc);
+                    ESP_LOGE(TAG, "removing unauthorized bond failed: %d", rc);
                 }
             }
-            if (dmak_encrypted_peer_allowed(desc.sec_state.encrypted, desc.sec_state.bonded,
-                                            stored_bond, new_peer, open)) {
-                set_pending_conn(BLE_HS_CONN_HANDLE_NONE);
+            if (dmak_encrypted_peer_allowed(desc.sec_state.encrypted, desc.sec_state.authenticated,
+                                            desc.sec_state.bonded, stored_bond, new_peer, open)) {
+                finish_pending_pairing();
                 request_relaxed_connection(event->enc_change.conn_handle);
                 s_link_cb(true);
                 break;
@@ -291,6 +310,23 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         s_link_cb(false);
         ESP_LOGW(TAG, "connection is not authorized, encrypted and bonded");
         disconnect_peer(event->enc_change.conn_handle);
+        break;
+
+    case BLE_GAP_EVENT_PASSKEY_ACTION:
+        if (event->passkey.params.action == BLE_SM_IOACT_DISP && pairing_open()) {
+            struct ble_sm_io passkey = {
+                .action = BLE_SM_IOACT_DISP,
+                .passkey = (uint32_t)strtoul(CONFIG_DMAK_PAIRING_PIN, NULL, 10),
+            };
+            int rc = ble_sm_inject_io(event->passkey.conn_handle, &passkey);
+            if (rc != 0) {
+                ESP_LOGE(TAG, "passkey injection failed: %d", rc);
+                disconnect_peer(event->passkey.conn_handle);
+            }
+        } else {
+            ESP_LOGW(TAG, "unsupported or unauthorized pairing method");
+            disconnect_peer(event->passkey.conn_handle);
+        }
         break;
 
     case BLE_GAP_EVENT_REPEAT_PAIRING:
