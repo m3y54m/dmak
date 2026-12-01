@@ -83,7 +83,14 @@ protected from someone with access to those files or the device's flash. A fixed
 is weaker than a fresh randomly generated passkey. Pair in a trusted environment.
 
 Existing unauthenticated bonds from older firmware cannot reconnect: remove the device
-from the host and pair again. Changing the PIN affects new pairings; existing
+from the host and pair again.
+
+The HID characteristics require an encrypted, authenticated link (NimBLE Security
+Level 3, as HOGP requires). macOS and iOS ignore input from HID services that are
+readable without encryption, so after upgrading from firmware that did not enforce
+this, remove the device from the host and pair again. A `sdkconfig.<role>` generated
+before this change keeps the old values; run `mise run clean` or set
+`CONFIG_BT_NIMBLE_SM_LVL=3` and `CONFIG_BT_NIMBLE_SVC_BAS_BATTERY_LEVEL_NOTIFY=y` in it. Changing the PIN affects new pairings; existing
 authenticated bonds can still reconnect without entering the new PIN.
 
 Public identity: no Espressif/ESP/dmak strings are advertised. The factory MAC (Espressif

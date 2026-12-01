@@ -17,6 +17,13 @@ CONFIG_BT_NIMBLE_SECURITY_ENABLE=y
 CONFIG_BT_NIMBLE_SM_LEGACY=y
 CONFIG_BT_NIMBLE_SM_SC=y
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
+# Security Level 3 (authenticated pairing): HID characteristics require an
+# encrypted, authenticated link, as HOGP mandates. macOS/iOS ignore input
+# reports from HID services that are readable without encryption.
+CONFIG_BT_NIMBLE_SM_LVL=3
+
+# Battery Level supports notifications, as hosts expect from HID devices
+CONFIG_BT_NIMBLE_SVC_BAS_BATTERY_LEVEL_NOTIFY=y
 
 # Device Information Service characteristics that are filled in at runtime
 CONFIG_BT_NIMBLE_SVC_DIS_MANUFACTURER_NAME=y
